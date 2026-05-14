@@ -133,6 +133,8 @@ Scaffold new SWIM services in minutes.
 
 Clone and install the shared dependencies in this order (requires JDK 21+ and Maven 3.9+):
 
+**Linux / macOS:**
+
 ```bash
 # 1. Parent POM
 git clone https://github.com/swim-developer/swim-developer-root.git
@@ -159,6 +161,36 @@ cd swim-developer-extensions && ./mvnw clean install -DskipTests && cd ..
 # 5. Validators
 git clone https://github.com/swim-developer/swim-developer-validators.git
 cd swim-developer-validators && ./mvnw clean install -DskipTests && cd ..
+```
+
+**Windows (CMD or PowerShell):**
+
+```cmd
+rem 1. Parent POM
+git clone https://github.com/swim-developer/swim-developer-root.git
+cd swim-developer-root && mvnw.cmd clean install -DskipTests && cd ..
+
+rem 2. Data Models
+git clone https://github.com/swim-developer/swim-aixm-model.git
+cd swim-aixm-model && mvnw.cmd clean install -DskipTests && cd ..
+
+git clone https://github.com/swim-developer/swim-fixm-model-ed254.git
+cd swim-fixm-model-ed254 && mvnw.cmd clean install -DskipTests && cd ..
+
+git clone https://github.com/swim-developer/swim-fixm-ffice-model.git
+cd swim-fixm-ffice-model && mvnw.cmd clean install -DskipTests && cd ..
+
+rem 3. Framework
+git clone https://github.com/swim-developer/swim-developer-framework.git
+cd swim-developer-framework && mvnw.cmd clean install -DskipTests && cd ..
+
+rem 4. Extensions
+git clone https://github.com/swim-developer/swim-developer-extensions.git
+cd swim-developer-extensions && mvnw.cmd clean install -DskipTests && cd ..
+
+rem 5. Validators
+git clone https://github.com/swim-developer/swim-developer-validators.git
+cd swim-developer-validators && mvnw.cmd clean install -DskipTests && cd ..
 ```
 
 After this, you can build any service directly, for example:
