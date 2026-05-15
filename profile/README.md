@@ -2,11 +2,76 @@
 
 **Open-source reference implementation of [SWIM](https://www.eurocontrol.int/concept/system-wide-information-management) (System Wide Information Management) services for aviation, built on Red Hat OpenShift.**
 
-SWIM is a global ICAO mandate (EU Regulation 2021/116, CP1) requiring Air Navigation Service Providers to adopt standardized, service-oriented data exchange. This project provides production-ready components so that ANSPs, AISPs, integrators, and developers can deploy compliant SWIM services without vendor lock-in.
+SWIM is a global ICAO mandate (EU Regulation 2021/116, CP1) requiring Air Navigation Service Providers to adopt standardized, service-oriented data exchange. This project provides production-ready components so that ANSPs, AISPs, integrators, regulators, and developers can deploy compliant SWIM services without vendor lock-in.
+
+**A framework, not a monolith.** swim-developer is organized around a central idea: the infrastructure that every SWIM service needs (subscription lifecycle, AMQP messaging, heartbeat monitoring, self-healing) should be written once and shared, so that each new service only implements what is unique to its domain.
+
+**Six working services** that demonstrate both sides of the SWIM exchange, Consumer and Provider, for three real-world use cases:
+
+- **DNOTAM** (Digital NOTAM), aeronautical information using AIXM 5.1.1
+- **ED-254** (Arrival Sequence / AMAN), arrival management using FIXM 4.3
+- **FF-ICE** (Flight Filing), flight and flow information using FIXM 4.3
+
+**Compliance validators** that exercise the full AMQP subscription lifecycle against running instances, verifying SPEC-170 conformance.
+
+**Data models** (AIXM 5.1.1, FIXM 4.3, FIXM FF-ICE) generated from the official XSD schemas, ready to use.
+
+**Maven archetypes** that scaffold new consumer, provider, and data model projects in minutes.
 
 > *Open standards deserve open implementations.*
 
-Visit **[swim-developer.github.io](https://swim-developer.github.io)** for full documentation, architecture details, and getting started guides.
+Visit **[swim-developer.github.io](https://swim-developer.github.io)** for full documentation, architecture details, and step-by-step tutorials.
+
+---
+
+## Standards
+
+This project implements the following standards. Each one shaped concrete design decisions, not aspirational references, but constraints the code was built to satisfy.
+
+| Standard | What it governs |
+|----------|----------------|
+| [EUROCONTROL SPEC-170](https://www.eurocontrol.int/publication/spec-170-swim-ti-yellow-profile) | SWIM-TI Yellow Profile: AMQP 1.0 messaging, Subscription Manager API, heartbeat contracts, subscription lifecycle |
+| [EUROCAE ED-254](https://www.eurocae.net/) | Arrival Sequence Service: subscription/notification model for downstream ATSU coordination |
+| [AIXM 5.1.1](https://aixm.aero/) | Aeronautical Information Exchange Model: DNOTAM events (runway closures, obstacles, navaid status) |
+| [FIXM 4.3](https://fixm.aero/) | Flight Information Exchange Model: ED-254 arrival sequence and FF-ICE flight filing messages |
+| [EU Regulation 2021/116](https://eur-lex.europa.eu/eli/reg_impl/2021/116/oj) | Common Project 1 (CP1): the regulatory mandate for SWIM adoption |
+| AMQP 1.0 / TLS 1.3 | Transport and security: mutual TLS with X.509 certificates, SASL authentication (SWIM-TIYP-0008) |
+
+---
+
+## Architecture
+
+swim-developer follows **Hexagonal Architecture** (Ports and Adapters). The domain core defines contracts through SPIs; infrastructure adapters handle protocol-specific concerns without leaking into domain logic. This separation is what makes the framework reusable: a new SWIM service implements a small set of SPIs, and the framework provides everything else.
+
+```
+                    +----------------------------------+
+                    |          Domain Core             |
+                    |                                  |
+                    |   SPIs (Ports):                  |
+   Driving          |   . SwimEventExtractor<T>        |         Driven
+   Adapters ------> |   . SwimOutboxRouter             | <------ Adapters
+   (REST API,       |   . SwimPayloadValidator         |         (AMQP, Kafka,
+    Scheduler)      |   . SwimSubscription<E>          |          MongoDB, PostgreSQL)
+                    |   . SwimIngressHandler           |
+                    |                                  |
+                    +----------------------------------+
+
+   Dependency Rule: Adapters depend on Core. Core depends on nothing.
+```
+
+For C4 diagrams, sequence diagrams, and architecture decision records, see the [architecture documentation](https://swim-developer.github.io/architecture.html).
+
+---
+
+## Consumer and Provider: Two Separate Products
+
+**Consumer and Provider are separate products for different customers.**
+
+A Provider (AISP role) publishes aviation data to the SWIM network. A Consumer (ANSP role) subscribes to external providers to receive that data. They share the same framework, but they serve different organizations with different operational needs.
+
+An ANSP's Consumer connects to *external* Providers (EUROCONTROL, Austro Control, LFV, and others). It never connects to its own Provider. This reflects the real-world architecture of SWIM, where data flows between organizations, not within them.
+
+The framework supports **multi-provider connections**: a single Consumer can maintain simultaneous AMQP subscriptions to multiple external Providers.
 
 ---
 
@@ -22,7 +87,7 @@ The repositories are organized in layers. **Build order matters**: each layer de
 
 ### 2. Data Models
 
-JAXB bindings for aviation XML standards. Required by all services.
+JAXB bindings generated from official XSD schemas. Required by the services that use each standard.
 
 | Repository | Standard |
 |---|---|
@@ -32,18 +97,18 @@ JAXB bindings for aviation XML standards. Required by all services.
 
 ### 3. Framework
 
-Reusable infrastructure extracted from production services. Implements Hexagonal Architecture with SPI-based extension points.
+Reusable infrastructure extracted from production services.
 
-| Repository | Description |
+| Repository | What it does |
 |---|---|
-| [swim-developer-framework](https://github.com/swim-developer/swim-developer-framework) | Core framework: 3 modules (core + consumer + provider). AMQP, Kafka, health, security, inbox/outbox patterns. |
-| [swim-developer-extensions](https://github.com/swim-developer/swim-developer-extensions) | Extension point implementations: Kafka inbox store, inbox reader, outbox routers. |
-| [swim-developer-validators](https://github.com/swim-developer/swim-developer-validators) | Shared validator base libraries (consumer + provider). |
+| [swim-developer-framework](https://github.com/swim-developer/swim-developer-framework) | Core framework: 6 modules (core, consumer, provider, mongodb, leader-kubernetes, leader-infinispan). SPIs, AMQP, Kafka, health, security, inbox/outbox patterns. |
+| [swim-developer-extensions](https://github.com/swim-developer/swim-developer-extensions) | Extension point implementations: Kafka inbox store, inbox reader, outbox routers (DNOTAM, ED-254, FF-ICE), ingress adapters. |
+| [swim-developer-validators](https://github.com/swim-developer/swim-developer-validators) | Shared validator base libraries (core, consumer, provider). |
 | [swim-developer-add-ons](https://github.com/swim-developer/swim-developer-add-ons) | Artemis ACK audit plugin, Keycloak SWIM role SPI. |
 
 ### 4. SWIM Services
 
-Each SWIM service is a Provider/Consumer pair. Provider publishes data to external consumers. Consumer receives data from external providers. They are **independent products** targeting different customers.
+Six services across three SWIM use cases.
 
 #### Digital NOTAM (AIXM 5.1.1)
 
@@ -106,32 +171,28 @@ Scaffold new SWIM services in minutes.
 
 ---
 
-## Technology Stack
+## Technology
 
-| Layer | Technology |
-|---|---|
-| Platform | Red Hat OpenShift (Kubernetes) |
+| Component | Technology |
+|-----------|-----------|
 | Runtime | Quarkus, Java 21 |
-| Messaging | ActiveMQ Artemis (AMQP 1.0), Apache Kafka (Strimzi) |
-| Databases | PostgreSQL (providers), MongoDB (consumers) |
-| Security | mTLS (X.509), JWT/OIDC (Keycloak) |
+| Messaging | ActiveMQ Artemis: AMQP 1.0 (SPEC-170 mandated) |
+| Streaming | Apache Kafka (Strimzi on OpenShift) |
+| Provider persistence | PostgreSQL |
+| Consumer persistence | MongoDB (Panache) |
+| Security | Mutual TLS (X.509), JWT/OIDC (Keycloak), TLS 1.3 |
 | Observability | OpenTelemetry, Prometheus, Grafana, Loki, Tempo |
-| Operator | Go, Operator SDK, OLM |
+| Containers | Multi-arch images (linux/amd64 + linux/arm64) |
+| Platform | Red Hat OpenShift |
+| CI/CD | Tekton Pipelines |
 
-## Compliance
+---
 
-| Standard | Scope |
-|---|---|
-| [EUROCONTROL SPEC-170](https://www.eurocontrol.int/publication/spec-170-swim-ti-yellow-profile) | SWIM-TI Yellow Profile (protocols, security, TLS 1.3) |
-| [EUROCAE ED-254](https://www.eurocae.net/) | Arrival Sequence Service (Extended AMAN) |
-| [EU Regulation 2021/116](https://eur-lex.europa.eu/eli/reg_impl/2021/116/oj) | Common Project One (CP1) |
-| AIXM 5.1.1 | Aeronautical Information Exchange Model |
-| FIXM 4.3 | Flight Information Exchange Model |
-| AMQP 1.0 | Messaging protocol (over TLS 1.3, per SWIM-TIYP-0008) |
+## Get Started
 
-## Quick Start
+### "I want to deploy an existing service"
 
-Clone and install the shared dependencies in this order (requires JDK 21+ and Maven 3.9+):
+Clone and install the shared dependencies first, then build the service you need.
 
 **Linux / macOS:**
 
@@ -161,6 +222,10 @@ cd swim-developer-extensions && ./mvnw clean install -DskipTests && cd ..
 # 5. Validators
 git clone https://github.com/swim-developer/swim-developer-validators.git
 cd swim-developer-validators && ./mvnw clean install -DskipTests && cd ..
+
+# 6. Build the service you need (example: DNOTAM Consumer)
+git clone https://github.com/swim-developer/swim-digital-notam-consumer.git
+cd swim-digital-notam-consumer && mvn clean package -DskipTests
 ```
 
 **Windows (CMD or PowerShell):**
@@ -191,16 +256,29 @@ cd swim-developer-extensions && mvnw.cmd clean install -DskipTests && cd ..
 rem 5. Validators
 git clone https://github.com/swim-developer/swim-developer-validators.git
 cd swim-developer-validators && mvnw.cmd clean install -DskipTests && cd ..
-```
 
-After this, you can build any service directly, for example:
-
-```bash
+rem 6. Build the service you need (example: DNOTAM Consumer)
 git clone https://github.com/swim-developer/swim-digital-notam-consumer.git
 cd swim-digital-notam-consumer && mvn clean package -DskipTests
 ```
 
-For step-by-step tutorials (including creating new services from archetypes), visit **[swim-developer.github.io/tutorials](https://swim-developer.github.io/tutorials.html)**.
+### "I want to build a new SWIM service"
+
+Use the Maven archetypes to scaffold a complete project with hexagonal architecture. The [Create Consumer](https://swim-developer.github.io/tutorials/create-consumer/index.html) and [Create Provider](https://swim-developer.github.io/tutorials/create-provider/index.html) tutorials walk through the full process step by step.
+
+### "I want to deploy on OpenShift / Kubernetes"
+
+See the [deployment tutorials](https://swim-developer.github.io/tutorials.html) for guided instructions covering OpenShift, Kubernetes, Minikube, OpenShift Local, Podman, and Java/binary deployments.
+
+---
+
+## Contributing
+
+This project is an open invitation to the SWIM development community. Whether you are an ANSP evaluating SWIM adoption, a system integrator building SWIM services, a regulator assessing compliance, or a developer interested in aviation data exchange, contributions, feedback, and collaboration are welcome.
+
+The framework was designed to be extended. If you are building a new SWIM service, the SPIs define the contracts your service needs to implement. The framework handles the rest.
+
+---
 
 ## License
 
